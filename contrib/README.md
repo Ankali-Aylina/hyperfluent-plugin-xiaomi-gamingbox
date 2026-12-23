@@ -11,7 +11,7 @@
 
 - 标题：`fix(hardware): stop claiming GamingBox models in XiaomiModes`
 - 范围：只改 `desktop/XiaomiModes.cs`、`tests/Modes/Program.cs`；不夹带插件、构建产物或文档大改。
-- 验证：`dotnet run --project tests/Modes/HyperFluent.ModesTests.csproj -c Release --nologo`（本机 19 项通过），以及说明该问题在 A7R/TM2101 的 HyperFluent 0.6.3 上实测会导致约 8 秒等待和「性能档位 · 不可用」。
+- 验证：`dotnet run --project tests/Modes/HyperFluent.ModesTests.csproj -c Release --nologo`（本机 18 项通过），以及说明该问题在 A7R/TM2101 的 HyperFluent 0.6.3 上实测会导致约 8 秒等待和「性能档位 · 不可用」。
 - 公开 patch 的本地应用：
 
 ```powershell
