@@ -1,0 +1,3 @@
+# HyperFluent source commit whose HyperFluent.Hardware contract this plugin was built and tested against.
+# https://github.com/xiaobaiwud12/HyperFluent
+2b89fac4b8a0ac0b0f8d3c305582368eea8e1294

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <HyperFluentRoot Condition="'$(HyperFluentRoot)' == ''">$(MSBuildThisFileDirectory)..\..\HyperFluent</HyperFluentRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(HyperFluentRoot)\hardware\HyperFluent.Hardware.csproj" />
+  </ItemGroup>
+</Project>

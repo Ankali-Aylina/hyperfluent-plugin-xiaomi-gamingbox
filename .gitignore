@@ -1,0 +1,7 @@
+.deps/
+dist/
+bin/
+obj/
+.vs/
+*.user
+*.suo

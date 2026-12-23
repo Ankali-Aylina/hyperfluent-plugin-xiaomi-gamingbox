@@ -1,0 +1,51 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check out pinned HyperFluent hardware contract
+        uses: actions/checkout@v4
+        with:
+          repository: xiaobaiwud12/HyperFluent
+          ref: 2b89fac4b8a0ac0b0f8d3c305582368eea8e1294
+          path: .deps/HyperFluent
+
+      - name: Test, build and package
+        shell: pwsh
+        run: ./scripts/build.ps1 -HyperFluentRoot .deps/HyperFluent
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaomiGamingBox-${{ github.run_number }}
+          path: dist/*.zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = Get-ChildItem dist\XiaomiGamingBox-*.zip | Select-Object -First 1
+          if (-not $zip) { throw 'No release ZIP was produced.' }
+          gh release create $env:GITHUB_REF_NAME $zip.FullName --title "XiaomiGamingBox $env:GITHUB_REF_NAME" --generate-notes

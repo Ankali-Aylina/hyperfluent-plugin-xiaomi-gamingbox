@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>HyperFluent.GamingBoxTests</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <HyperFluentRoot Condition="'$(HyperFluentRoot)' == ''">$(MSBuildThisFileDirectory)..\..\HyperFluent</HyperFluentRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(HyperFluentRoot)\hardware\HyperFluent.Hardware.csproj" />
+    <ProjectReference Include="..\src\HyperFluent.XiaomiGamingBox.csproj" />
+  </ItemGroup>
+</Project>

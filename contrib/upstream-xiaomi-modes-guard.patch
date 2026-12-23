@@ -1,0 +1,47 @@
+diff --git a/desktop/XiaomiModes.cs b/desktop/XiaomiModes.cs
+index 66020bc..06d7b6f 100644
+--- a/desktop/XiaomiModes.cs
++++ b/desktop/XiaomiModes.cs
+@@ -9,6 +9,15 @@ internal sealed class XiaomiModes(ManagerRuntime manager, string? model) : IHard
+ {
+     private enum ModeGroup { P58, Modern, M59A2, M54, M59As, Traditional }
+ 
++    // GamingBox-managed models (A7/A7S/A7R and older gaming laptops) also use
++    // TMxxxx board codes, but their EC mode table belongs to Xiaomi GamingBox,
++    // not the Xiaomi PC Manager business host. Claiming them here would show a
++    // second, incorrect performance control (including an unsupported turbo).
++    private static readonly HashSet<string> GamingBoxModels = new(StringComparer.OrdinalIgnoreCase)
++    {
++        "TM1705", "TM1801", "TM1802", "TM1806", "TM1945", "TM2017", "TM2037", "TM2101"
++    };
++
+     internal XiaomiModes(ManagerRuntime manager) : this(manager, DetectModel()) { }
+     internal bool Identified => model != null;
+ 
+@@ -31,7 +40,7 @@ internal sealed class XiaomiModes(ManagerRuntime manager, string? model) : IHard
+ 
+     internal static string? ModelFrom(IEnumerable<string> fields) =>
+         fields.Select(value => Regex.Match(value.ToUpperInvariant(), @"(?<![A-Z0-9])TM\d{4}(?![A-Z0-9])").Value)
+-            .FirstOrDefault(code => code.Length != 0);
++            .FirstOrDefault(code => code.Length != 0 && !GamingBoxModels.Contains(code));
+ 
+     internal static async Task<int> ReadModeAsync(ManagerRuntime manager)
+     {
+diff --git a/tests/Modes/Program.cs b/tests/Modes/Program.cs
+index 7005deb..763dd49 100644
+--- a/tests/Modes/Program.cs
++++ b/tests/Modes/Program.cs
+@@ -20,6 +20,13 @@ internal static class Program
+                 XiaomiModes.ModelFrom(["STM2420", "TM24200", "TM24", "TM2421B"]) != null)
+                 throw new InvalidOperationException("Unexpected model detection");
+         });
++        Run("GamingBox gaming models are not claimed by XiaomiModes", () =>
++        {
++            foreach (string code in new[] { "TM1705", "TM1801", "TM1802", "TM1806", "TM1945", "TM2017", "TM2037", "TM2101" })
++                Require(XiaomiModes.ModelFrom([code, code + "-35172"]) == null, $"{code} must be left to the GamingBox adapter");
++            Require(XiaomiModes.ModelFrom(["A7R", "TM2101-35172", "TM2101"]) == null, "A7R BIOS fields must not resolve to a manager model");
++            Require(XiaomiModes.ModelFrom(["TM2101", "TM2420"]) == "TM2420", "a supported code in a later field should still be found");
++        });
+         Run("P58 tier keeps its choices on battery", () =>
+         {
+             RequireGroup("TM2429", false, "P58");
