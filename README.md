@@ -86,6 +86,13 @@ dotnet run --project tests\HyperFluent.GamingBoxTests.csproj -c Release --nologo
 
 为了从根源消除 0.6.3 的 `XiaomiModes` 误认和 8 秒超时，已经向上游提交了一个只修改 `desktop/XiaomiModes.cs` 的 GamingBox 机型排除和对应测试的小 PR：[xiaobaiwud12/HyperFluent#8](https://github.com/xiaobaiwud12/HyperFluent/pull/8)。独立补丁也保存在 [contrib/upstream-xiaomi-modes-guard.patch](contrib/upstream-xiaomi-modes-guard.patch)，不属于本插件的运行依赖。插件对已安装旧版的兼容清理只是为了让当前已安装的 0.6.3 立即可用。
 
+## 贡献者
+
+- **Ankali-Aylina** — 项目作者与维护者：需求提出、实机验证、发布确认与仓库管理。
+- **DeepSeek Agent** — AI 编码助手（DeepSeek Harness）：逆向分析、实现、测试、文档与发布流程协助。
+
+详见 [CONTRIBUTORS.md](CONTRIBUTORS.md)。GitHub 的 Contributors 图按提交作者所关联的 GitHub 账号自动统计；DeepSeek 没有自己的 GitHub 账号，因此通过文档署名（`Co-authored-by` 不会计入该图）。
+
 ## 许可
 
 [GPL-3.0-or-later](LICENSE)。插件基于 HyperFluent 的公开插件接口开发，沿用其 GPL-3.0-or-later 许可；运行时依赖由用户自行安装的原版小米游戏盒子及其 `GamingBoxHost` 服务，本仓库不分发这些原厂文件。
