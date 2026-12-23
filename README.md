@@ -25,12 +25,12 @@ A7、A7S 及其他 GamingBox 机型的 EC 表未在本机验证，插件明确�
 
 ## 安装
 
-1. 从 [Releases](../../releases/latest) 下载 `XiaomiGamingBox-0.5.0.zip`。
+1. 从 [Releases](../../releases/latest) 下载 `XiaomiGamingBox-0.5.1.zip`。
 2. 在 HyperFluent 主窗口打开「性能与硬件 → 机型插件」，选择「导入插件」并选中该 ZIP。
-3. 重启 HyperFluent。应用会解压到 `%LOCALAPPDATA%\HyperFluent\Plugins\XiaomiGamingBox-0.5.0\`。
+3. 重启 HyperFluent。应用会解压到 `%LOCALAPPDATA%\HyperFluent\Plugins\XiaomiGamingBox-0.5.1\`。
 4. 重新打开「性能与硬件」，应看到「性能模式」和「显卡模式（切换即重启）」两项。
 
-也可以手动把 ZIP 中的文件放到 `%LOCALAPPDATA%\HyperFluent\Plugins\XiaomiGamingBox-0.5.0\`。不要同时保留两份同 `id` 的插件目录：加载器按目录加载，不会按 `id` 去重。卸载时在「机型插件」移除或停用插件，或删除该目录后重启 HyperFluent。
+也可以手动把 ZIP 中的文件放到 `%LOCALAPPDATA%\HyperFluent\Plugins\XiaomiGamingBox-0.5.1\`。不要同时保留两份同 `id` 的插件目录：加载器按目录加载，不会按 `id` 去重。卸载时在「机型插件」移除或停用插件，或删除该目录后重启 HyperFluent。
 
 ## 使用与限制
 
@@ -43,7 +43,8 @@ A7、A7S 及其他 GamingBox 机型的 EC 表未在本机验证，插件明确�
   - 只有「继续并重启」才写入；点「取消」、Esc 或关闭对话框都不写 EC、不重启，并显示信息提示「已取消切换，显卡模式仍为『混合输出』」。
   - 确认框通过当前 HyperFluent 窗口已有的 `Confirm` 路径创建，主题、字体和按钮布局继承自主程序；宿主窗口不可用时（例如脚本在后台调用）回退到原生确认框，默认「否」，只有明确确认才写入。
   - 重启后按实际硬件读回：独显直连时 Windows 只显示 NVIDIA；切回混合输出后 Intel 核显重新出现。不使用待生效缓存。
-- **旧版 HyperFluent 的 8 秒卡顿**：0.6.3 内置的旧 `XiaomiModes` 仍把 `TM2101` 当作小米电脑管家机型，每次硬件刷新都会等待业务宿主约 8 秒超时，并多显示一张「性能档位 · 不可用」卡片。插件 0.5.0 会在 A7R 匹配后对运行中的旧宿主做 best-effort 兼容清理，只移除内置 `XiaomiModes` 这一个条目；实测切档延迟从约 **8.3 秒降到约 0.3 秒**，旧卡片消失。清理失败时保持原样，不影响插件读写。**含 `XiaomiModes` 排除的自建 0.6.4 已验证**：不加载插件时无该卡片、首屏 313ms；安装后加载插件首屏 310ms、切档 305/263ms、Fluent 确认/取消正常。
+- **旧版 HyperFluent 的 8 秒卡顿**：0.6.3 内置的旧 `XiaomiModes` 仍把 `TM2101` 当作小米电脑管家机型，每次硬件刷新都会等待业务宿主约 8 秒超时，并多显示一张「性能档位 · 不可用」卡片。插件会在 A7R 匹配后对运行中的旧宿主做 best-effort 兼容清理，只移除内置 `XiaomiModes` 这一个条目；实测切档延迟从约 **8.3 秒降到约 0.3 秒**，旧卡片消失。清理失败时保持原样，不影响插件读写。**含 `XiaomiModes` 排除的自建 0.6.4 已验证**：不加载插件时无该卡片、首屏 313ms；安装后加载插件首屏 310ms、切档 305/263ms、Fluent 确认/取消正常。
+- **重启后的首次请求超时**：Windows 冷启动后 `GamingBoxHost` 的首次硬件响应可能明显变慢，0.5.1 起插件加载后会后台预热一次只读查询；读取与性能模式写入（幂等）遇到超时会丢弃旧管道、重连并最多尝试 3 次；显卡切换写入仍只发送一次。正常运行时请求约几十毫秒，不会触发重试。
 - 兼容清理和确认框复用了 HyperFluent 0.6.3/0.6.4 的内部窗口/字段；如果未来宿主改动这些内部实现，插件会退化为原生确认框、保留旧卡片（但功能仍可用）。独立重写前请以「0.6.3/0.6.4 实测」为准。
 - 反向工程来源和每项读写/重启实测见 [PROTOCOL.md](PROTOCOL.md)。完整 UI 对话框、取消提示和网卡状态以本机实测为准。
 - 未实现键盘背光、灯效、风扇曲线、触控板/Win 键锁定等次要控制。`GamingBoxHost` 服务需要保留；卸载插件不会删除原版游戏盒子。
@@ -64,7 +65,7 @@ cd hyperfluent-plugin-xiaomi-gamingbox
 .\scripts\build.ps1 -FetchUpstream
 ```
 
-`-FetchUpstream` 会把上游固定到 `upstream-commit.txt` 中的 commit 并放到 `.deps\HyperFluent`，然后运行测试（21 项）、构建插件，并在 `dist\XiaomiGamingBox-0.5.0.zip` 生成与 Release 相同的包。
+`-FetchUpstream` 会把上游固定到 `upstream-commit.txt` 中的 commit 并放到 `.deps\HyperFluent`，然后运行测试（24 项）、构建插件，并在 `dist\XiaomiGamingBox-0.5.1.zip` 生成与 Release 相同的包。
 
 如果本机已有 HyperFluent 源码：
 

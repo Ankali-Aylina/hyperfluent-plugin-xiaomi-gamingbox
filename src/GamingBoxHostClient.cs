@@ -18,6 +18,8 @@ internal sealed class GamingBoxHostClient : IGamingBoxBackend
     private const int ReceiveBufferSize = 256 * 1024;
     private static readonly TimeSpan MaximumConnectTimeout = TimeSpan.FromMilliseconds(2500);
     private static readonly TimeSpan DefaultResponseTimeout = TimeSpan.FromSeconds(10);
+    private const int TransientAttempts = 3;
+    private static int warmupStarted;
 
     internal static GamingBoxHostClient Shared { get; } = new();
 
@@ -49,9 +51,16 @@ internal sealed class GamingBoxHostClient : IGamingBoxBackend
 
     public async Task RequestPerformanceModeAsync(int mode, CancellationToken cancellationToken)
     {
-        _ = await RequestQuantaAsync(
-            GamingBoxProtocol.BuildQuantaSet(QuantaCommand.PerformanceMode, mode),
-            QuantaCommand.PerformanceMode, cancellationToken);
+        // A performance-mode SET is idempotent: if the reply is lost, sending
+        // the same SET again cannot produce a different end state. Retry it
+        // through the same transient-failure policy as reads.
+        await RetryTransientAsync(async token =>
+        {
+            _ = await RequestQuantaAsync(
+                GamingBoxProtocol.BuildQuantaSet(QuantaCommand.PerformanceMode, mode),
+                QuantaCommand.PerformanceMode, token);
+            return true;
+        }, cancellationToken);
     }
 
     public Task<int> ReadGraphicModeAsync(CancellationToken cancellationToken) =>
@@ -85,14 +94,27 @@ internal sealed class GamingBoxHostClient : IGamingBoxBackend
 
     private async Task<T> ReadWithRetryAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
-        try
+        return await RetryTransientAsync(read, cancellationToken);
+    }
+
+    /// <summary>
+    /// Retries only reads and the idempotent performance SET. The graphics SET
+    /// intentionally never goes through this helper: if its reply is lost the
+    /// firmware may already be rebooting, and re-sending it could cause a
+    /// second reboot.
+    /// </summary>
+    private static async Task<T> RetryTransientAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        for (int attempt = 1; ; attempt++)
         {
-            return await read(cancellationToken);
-        }
-        catch (Exception error) when (error is TimeoutException or IOException)
-        {
-            await Task.Delay(200, cancellationToken);
-            return await read(cancellationToken);
+            try
+            {
+                return await read(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (attempt < TransientAttempts && error is TimeoutException or IOException)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt), cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
@@ -139,7 +161,12 @@ internal sealed class GamingBoxHostClient : IGamingBoxBackend
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new TimeoutException("GamingBoxHost 未在预期时间内返回状态。");
+                var timeout = new TimeoutException("GamingBoxHost 未在预期时间内返回状态。");
+                // A timed-out request leaves an unknown response outstanding.
+                // Drop the stream so the next attempt starts on a fresh pipe
+                // instead of pairing requests with a late reply.
+                InvalidateConnection(stream, timeout);
+                throw timeout;
             }
             finally
             {
@@ -285,6 +312,31 @@ internal sealed class GamingBoxHostClient : IGamingBoxBackend
         if (!GamingBoxA7R.IsSupportedBundleVersion(installed))
             throw new InvalidOperationException(
                 $"此插件仅验证了小米游戏盒子 {GamingBoxA7R.SupportedBundleVersion}，检测到版本 {installed}。为避免向不兼容的 EC 接口写入，已停止操作。");
+    }
+
+    /// <summary>
+    /// Starts one quiet background read when the plugin is constructed. A
+    /// cold Windows boot can make GamingBoxHost's first hardware request much
+    /// slower than steady-state requests; the warm-up absorbs that delay (and
+    /// the read retries ride out a transient timeout) before the user opens
+    /// the hardware page. Errors are intentionally silent; the page performs
+    /// its own read and reports real failures.
+    /// </summary>
+    internal static void ScheduleWarmup()
+    {
+        if (!GamingBoxA7R.IsMatch()) return;
+        if (Interlocked.Exchange(ref warmupStarted, 1) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                _ = await Shared.ReadPerformanceModeAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The normal read path will retry and report if the host is still unavailable.
+            }
+        });
     }
 
     private static void TrySetMessageReadMode(NamedPipeClientStream stream)

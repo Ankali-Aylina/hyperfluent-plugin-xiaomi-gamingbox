@@ -1,7 +1,7 @@
 {
   "id": "xiaomi-gamingbox-a7r",
   "name": "小米游戏盒子 · REDMI G A7R",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "entryAssembly": "HyperFluent.XiaomiGamingBox.dll",
   "description": "TIMI A7R（TM2101）的静谧/均衡/极速模式与混合输出/独显直连控制；依赖原版 GamingBoxHost 1.4.1.858 服务"
 }

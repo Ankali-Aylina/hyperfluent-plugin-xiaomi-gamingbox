@@ -16,6 +16,7 @@ public sealed class GamingBoxModes : IHardwarePlugin
     public GamingBoxModes() : this(GamingBoxHostClient.Shared, GamingBoxPower.IsOnAc, GamingBoxA7R.IsMatch)
     {
         GamingBoxLegacyHostFix.Schedule();
+        GamingBoxHostClient.ScheduleWarmup();
     }
 
     internal GamingBoxModes(IGamingBoxBackend backend, Func<bool> acOnline, Func<bool> isMatch)

@@ -15,6 +15,7 @@ public sealed class GamingBoxGraphics : IHardwarePlugin
     public GamingBoxGraphics() : this(GamingBoxHostClient.Shared, GamingBoxA7R.IsMatch, GamingBoxConfirmation.ConfirmGraphicModeAsync)
     {
         GamingBoxLegacyHostFix.Schedule();
+        GamingBoxHostClient.ScheduleWarmup();
     }
 
     internal GamingBoxGraphics(IGamingBoxBackend backend, Func<bool> isMatch, Func<int, int, Task<bool>> confirm)

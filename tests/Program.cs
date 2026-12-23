@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using HyperFluent.Hardware;
 using HyperFluent.XiaomiGamingBox;
@@ -264,6 +265,40 @@ internal static class Program
             Equal(2, await client.ReadDiscreteGpuStatusAsync(CancellationToken.None), "unhealthy GPU code from pipe");
             await serving;
         });
+        await RunAsync("pipe client retries a read after a timeout and reconnects", async () =>
+        {
+            string pipe = "hf-gb-" + Guid.NewGuid().ToString("N");
+            var serving = ServeDropFirstRequestAsync(pipe,
+                GamingBoxProtocol.BuildQuantaGet(QuantaCommand.PerformanceMode),
+                Convert.FromHexString("0000000001080E2003"));
+            var client = new GamingBoxHostClient(pipe, TimeSpan.FromMilliseconds(300), checkHost: false);
+            var elapsed = Stopwatch.StartNew();
+            Equal(3, await client.ReadPerformanceModeAsync(CancellationToken.None), "read after timeout");
+            elapsed.Stop();
+            Require(elapsed.ElapsedMilliseconds >= 250, "the first read attempt should have actually timed out");
+            Equal(2, await serving, "read should be sent again on a fresh connection");
+        });
+        await RunAsync("pipe client retries an idempotent performance SET after a timeout", async () =>
+        {
+            string pipe = "hf-gb-" + Guid.NewGuid().ToString("N");
+            var serving = ServeDropFirstRequestAsync(pipe,
+                GamingBoxProtocol.BuildQuantaSet(QuantaCommand.PerformanceMode, 1),
+                Convert.FromHexString("0000000001080E2001"));
+            var client = new GamingBoxHostClient(pipe, TimeSpan.FromMilliseconds(300), checkHost: false);
+            await client.RequestPerformanceModeAsync(1, CancellationToken.None);
+            Equal(2, await serving, "performance SET should be retried once");
+        });
+        await RunAsync("pipe client never retries the reboot-triggering graphics SET", async () =>
+        {
+            string pipe = "hf-gb-" + Guid.NewGuid().ToString("N");
+            var serving = ServeDropFirstRequestAsync(pipe,
+                GamingBoxProtocol.BuildQuantaSet(QuantaCommand.GraphicMode, 1),
+                replyOnRetry: null);
+            var client = new GamingBoxHostClient(pipe, TimeSpan.FromMilliseconds(300), checkHost: false);
+            Exception error = await Capture(() => client.RequestGraphicModeAsync(1, CancellationToken.None));
+            Require(error is TimeoutException, "a lost graphics SET reply must surface as a timeout");
+            Equal(1, await serving, "the graphics SET must be sent exactly once");
+        });
         await RunAsync("pipe client reuses one connection for mixed reads and writes", async () =>
         {
             string pipe = "hf-gb-" + Guid.NewGuid().ToString("N");
@@ -318,6 +353,41 @@ internal static class Program
             }
         }
         await Task.Delay(100, timeout.Token);
+    }
+
+    /// <summary>
+    /// Accepts the first request on one connection without replying, waits for
+    /// the client to time out and close, then (when replyOnRetry is present)
+    /// accepts the retry on a fresh connection and answers it.
+    /// </summary>
+    private static async Task<int> ServeDropFirstRequestAsync(string pipeName, byte[] expectedRequest, byte[]? replyOnRetry)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        int requests = 0;
+        int connections = replyOnRetry is null ? 1 : 2;
+        for (int attempt = 0; attempt < connections; attempt++)
+        {
+            await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 2,
+                PipeTransmissionMode.Message, PipeOptions.Asynchronous);
+            await server.WaitForConnectionAsync(timeout.Token);
+            byte[] request = new byte[256];
+            int read = await server.ReadAsync(request.AsMemory(0, request.Length), timeout.Token);
+            requests++;
+            if (!request.AsSpan(0, read).SequenceEqual(expectedRequest))
+                throw new InvalidOperationException($"Unexpected request bytes: {Hex(request.AsSpan(0, read))}");
+            if (attempt == 0)
+            {
+                try { _ = await server.ReadAsync(request.AsMemory(0, request.Length), timeout.Token); }
+                catch (IOException) { }
+            }
+            else
+            {
+                await server.WriteAsync(replyOnRetry, timeout.Token);
+                await server.FlushAsync(timeout.Token);
+                await Task.Delay(80, timeout.Token);
+            }
+        }
+        return requests;
     }
 
     private static bool DecodeQuanta(string hex, out QuantaMessage message)
