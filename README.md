@@ -84,7 +84,7 @@ dotnet run --project tests\HyperFluent.GamingBoxTests.csproj -c Release --nologo
 
 按上游 [CONTRIBUTING](https://github.com/xiaobaiwud12/HyperFluent/blob/main/CONTRIBUTING.md)，独立机型插件可以单独发布，**不要求并入主程序**；因此发布本仓库不需要先向上游提 PR。
 
-如果希望上游也消除 0.6.3 的 `XiaomiModes` 误认和 8 秒超时，可以单独给上游提交一个小 PR：只修改 `desktop/XiaomiModes.cs` 的 GamingBox 机型排除和对应测试。独立补丁保存在 [contrib/upstream-xiaomi-modes-guard.patch](contrib/upstream-xiaomi-modes-guard.patch)，不属于本插件的运行依赖。插件对已安装旧版的兼容清理只是为了让当前已安装的 0.6.3 立即可用。
+为了从根源消除 0.6.3 的 `XiaomiModes` 误认和 8 秒超时，已经向上游提交了一个只修改 `desktop/XiaomiModes.cs` 的 GamingBox 机型排除和对应测试的小 PR：[xiaobaiwud12/HyperFluent#8](https://github.com/xiaobaiwud12/HyperFluent/pull/8)。独立补丁也保存在 [contrib/upstream-xiaomi-modes-guard.patch](contrib/upstream-xiaomi-modes-guard.patch)，不属于本插件的运行依赖。插件对已安装旧版的兼容清理只是为了让当前已安装的 0.6.3 立即可用。
 
 ## 许可
 
