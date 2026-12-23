@@ -148,7 +148,7 @@ internal static class Program
         await RunAsync("graphics plugin reads both output modes and rejects unknown values", async () =>
         {
             var backend = new FakeBackend { GraphicRaw = 0 };
-            var plugin = new GamingBoxGraphics(backend, () => true, (_, _) => Task.FromResult(false));
+            var plugin = new GamingBoxGraphics(backend, () => true, (_, _) => Task.FromResult(false), () => Task.CompletedTask);
             HardwareState? hybrid = await plugin.ReadAsync();
             Require(hybrid != null && hybrid.Current == 0 && hybrid.Label == "混合输出", "hybrid read");
             RequireChoices(hybrid!, 0, [0, 1], ["混合输出", "独显直连"]);
@@ -159,14 +159,15 @@ internal static class Program
             backend.GraphicRaw = 2;
             Exception error = await Capture(() => plugin.ReadAsync());
             Require(error is InvalidDataException && error.Message.Contains('2'), "unknown graphic mode should fail");
-            var unmatched = new GamingBoxGraphics(backend, () => false, (_, _) => Task.FromResult(true));
+            var unmatched = new GamingBoxGraphics(backend, () => false, (_, _) => Task.FromResult(true), () => Task.CompletedTask);
             Require(await unmatched.ReadAsync() == null, "unmatched model should return null");
         });
         await RunAsync("graphics plugin blocks direct mode when the NVIDIA device is unhealthy", async () =>
         {
             var backend = new FakeBackend { GraphicRaw = 0, DiscreteStatus = 1 };
             bool confirmationShown = false;
-            var plugin = new GamingBoxGraphics(backend, () => true, (_, _) => { confirmationShown = true; return Task.FromResult(true); });
+            bool rebootRequested = false;
+            var plugin = new GamingBoxGraphics(backend, () => true, (_, _) => { confirmationShown = true; return Task.FromResult(true); }, () => { rebootRequested = true; return Task.CompletedTask; });
             Exception disabled = await Capture(() => plugin.SetAsync(1));
             Require(disabled is InvalidOperationException && disabled.Message.Contains("设备管理器"), "disabled GPU message");
             Require(backend.GraphicWrites == 0 && backend.DiscreteReads == 1, "disabled GPU must not be written");
@@ -176,6 +177,7 @@ internal static class Program
             Require(error is InvalidOperationException && error.Message.Contains("异常"), "error GPU message");
             Require(backend.GraphicWrites == 0, "unhealthy GPU must not be written");
             Require(!confirmationShown, "confirmation should still not be shown for an unhealthy GPU");
+            Require(!rebootRequested, "an unhealthy GPU must not request a reboot");
         });
         await RunAsync("graphics plugin asks before every reboot and treats No as a safe cancel", async () =>
         {
@@ -191,7 +193,7 @@ internal static class Program
 
             var backend = new FakeBackend { GraphicRaw = 0, DiscreteStatus = 0 };
             var prompts = new List<(int Current, int Target)>();
-            var cancel = new GamingBoxGraphics(backend, () => true, (current, target) => { prompts.Add((current, target)); return Task.FromResult(false); });
+            var cancel = new GamingBoxGraphics(backend, () => true, (current, target) => { prompts.Add((current, target)); return Task.FromResult(false); }, () => Task.CompletedTask);
             await cancel.SetAsync(1);
             Require(backend.DiscreteReads == 1, "health is still checked before asking the user");
             Require(backend.GraphicWrites == 0 && backend.GraphicRaw == 0, "No must leave the hardware untouched");
@@ -199,7 +201,7 @@ internal static class Program
 
             backend = new FakeBackend { GraphicRaw = 1, DiscreteStatus = 2 };
             prompts.Clear();
-            cancel = new GamingBoxGraphics(backend, () => true, (current, target) => { prompts.Add((current, target)); return Task.FromResult(false); });
+            cancel = new GamingBoxGraphics(backend, () => true, (current, target) => { prompts.Add((current, target)); return Task.FromResult(false); }, () => Task.CompletedTask);
             await cancel.SetAsync(0);
             Require(backend.GraphicWrites == 0 && backend.GraphicRaw == 1, "cancelling hybrid also must not write or reboot");
             Require(backend.DiscreteReads == 0, "returning to hybrid does not need the NVIDIA health query");
@@ -209,7 +211,7 @@ internal static class Program
         {
             var backend = new FakeBackend { GraphicRaw = 0, DiscreteStatus = 0 };
             var prompts = new List<(int Current, int Target)>();
-            var plugin = new GamingBoxGraphics(backend, () => true, (current, target) => { prompts.Add((current, target)); return Task.FromResult(true); });
+            var plugin = new GamingBoxGraphics(backend, () => true, (current, target) => { prompts.Add((current, target)); return Task.FromResult(true); }, () => Task.CompletedTask);
             await plugin.SetAsync(0);
             Require(backend.GraphicWrites == 0 && backend.DiscreteReads == 0, "same mode is a no-op without a health query");
             Require(prompts.Count == 0, "same mode must not prompt for a reboot");
@@ -224,6 +226,50 @@ internal static class Program
             Require(prompts.SequenceEqual([(0, 1), (1, 0)]), "hybrid switch should ask once with the current and target modes");
             Exception unknown = await Capture(() => plugin.SetAsync(4));
             Require(unknown is InvalidOperationException && backend.GraphicWrites == 2, "unknown output option must not write");
+        });
+        await RunAsync("graphics plugin requests reboot after confirmation and a write, never on cancel/failure", async () =>
+        {
+            var backend = new FakeBackend { GraphicRaw = 0, DiscreteStatus = 0 };
+            var events = new List<string>();
+            var plugin = new GamingBoxGraphics(backend, () => true,
+                (_, _) => { events.Add("confirm"); return Task.FromResult(true); },
+                () => { events.Add("reboot"); return Task.CompletedTask; });
+            backend.OnGraphicWrite = _ => events.Add("write");
+            await plugin.SetAsync(1);
+            Require(events.SequenceEqual(["confirm", "write", "reboot"]), "reboot must happen after confirmation and the MIFS write");
+            Require(backend.GraphicWrites == 1 && backend.LastGraphicWrite == 1, "confirmed direct write");
+
+            backend = new FakeBackend { GraphicRaw = 0, DiscreteStatus = 0 };
+            events.Clear();
+            var cancel = new GamingBoxGraphics(backend, () => true,
+                (_, _) => { events.Add("confirm"); return Task.FromResult(false); },
+                () => { events.Add("reboot"); return Task.CompletedTask; });
+            await cancel.SetAsync(1);
+            Require(events.SequenceEqual(["confirm"]), "canceling must not write or request a reboot");
+            Require(backend.GraphicWrites == 0, "canceling must not write");
+
+            backend = new FakeBackend { GraphicRaw = 0, DiscreteStatus = 0 };
+            void Reboot() => events.Add("reboot");
+            events.Clear();
+            var fail = new GamingBoxGraphics(backend, () => true,
+                (_, _) => Task.FromResult(true),
+                () => { Reboot(); return Task.CompletedTask; });
+            backend.GraphicWriteException = new IOException("pipe broken");
+            Exception error = await Capture(() => fail.SetAsync(1));
+            Require(error is IOException && backend.GraphicWrites == 1, "a fast write failure must surface");
+            Require(events.Count == 0, "a fast write failure must not request a reboot");
+        });
+        await RunAsync("graphics plugin treats a graphics SET timeout as accepted and still reboots", async () =>
+        {
+            var backend = new FakeBackend { GraphicRaw = 0, DiscreteStatus = 0 };
+            bool rebootRequested = false;
+            var plugin = new GamingBoxGraphics(backend, () => true,
+                (_, _) => Task.FromResult(true),
+                () => { rebootRequested = true; return Task.CompletedTask; });
+            backend.GraphicWriteException = new TimeoutException("GamingBoxHost 未在预期时间内返回状态。");
+            await plugin.SetAsync(1);
+            Require(backend.GraphicWrites == 1 && backend.LastGraphicWrite == 1, "timeout should follow one delivered graphics write, never a retry");
+            Require(rebootRequested, "the timeout path must still request the Windows reboot");
         });
         await RunAsync("pipe client filters unrelated broadcasts and reads fast mode", async () =>
         {
@@ -486,6 +532,7 @@ internal static class Program
         public int LastGraphicWrite = -1;
         public Action<int>? OnPerformanceWrite { get; set; }
         public Action<int>? OnGraphicWrite { get; set; }
+        public Exception? GraphicWriteException { get; set; }
 
         public Task<int> ReadPerformanceModeAsync(CancellationToken cancellationToken)
         {
@@ -508,6 +555,7 @@ internal static class Program
         {
             GraphicWrites++;
             LastGraphicWrite = mode;
+            if (GraphicWriteException is { } error) throw error;
             if (OnGraphicWrite is { } action) action(mode);
             else GraphicRaw = mode;
             return Task.CompletedTask;

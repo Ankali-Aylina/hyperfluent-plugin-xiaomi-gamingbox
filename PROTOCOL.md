@@ -9,7 +9,7 @@
 3. `GamingBoxHost` 构造 `MICommonInterface` 的 32 字节 `InData`，经 WMI 发到 `ACPI\PNP0C14\MIFS_0`；回包 `OutData` 再转成管道事件。
 4. HyperFluent 的普通权限插件进程只连接 `timi.player`。`GamingBoxHost` 是 `LocalSystem`，其服务安装版本和管道 ACL 都可从系统直接读取；普通 medium 用户直接 `Get-CimInstance` `MICommonInterface` 会被拒绝。
 
-`GamingBoxHost` 的导入表没有 `ExitWindowsEx`、`InitiateSystemShutdown*` 等软件重启 API；实际重启由固件/EC 在写入显卡模式后通过 `winlogon.exe` 触发（事件 1074，原因代码 `0x500ff`）。
+`GamingBoxHost` 的导入表没有 `ExitWindowsEx`、`InitiateSystemShutdown*` 等软件重启 API；旧版前端仍在运行时，写入显卡模式后的重启由前端/固件经 `winlogon.exe` 触发（事件 1074，原因代码 `0x500ff`）。**无前端时 Host 只写入下一次启动的 MUX 标志，不触发重启**；0.6.0 起插件在确认后自行调用 Windows `shutdown.exe`，见下文「0.6.0：去掉前端依赖」。
 
 ## 帧格式（宿主 1.4.1.858）
 
@@ -61,7 +61,7 @@
 | 19:38–19:41 | 点击性能模式计时（旧行为，0.5.0 清理前） | 插件 `SetAsync` 本体 57ms；界面点击到刷新完成 8434ms（极速→均衡）/ 8281ms（均衡→极速）；旧「性能档位 · 不可用」仍在；见下节 |
 | 19:42–19:50 | 0.4.0–0.5.0 兼容清理后复测 | 旧「性能档位」卡片消失；稳定后首屏 256–325ms，点击切档 281–307ms（此前 8.3s），弹框出现 263ms；取消后显示「已取消切换…」信息提示，不再出现失败警告 |
 
-上表说明两次重启（19:01:03、19:18:29）都由固件/EC 在写入显卡模式后经 `winlogon.exe` 发起，HyperFluent 和插件都没有调用重启或关机 API。写入显卡模式前机器为 **混合输出**（`11→0`），写入 `1` 后重启成为 **独显直连**（`11→1`），点击「混合输出」后重启恢复 **混合输出**（`11→0`）；对应社区实测项目也确认 `0x0B00` 为 `0=混合、1=独显直连`（Redmi Helper、GamingBoxLite）。最终机器已恢复到最初状态：混合输出 + 极速，交流电接通。
+上表说明两次重启（19:01:03、19:18:29）都由固件/EC 在写入显卡模式后经 `winlogon.exe` 发起，HyperFluent 和插件都没有调用重启或关机 API；当时原版前端仍在运行。0.6.0 起改为插件在用户确认后显式调用 Windows 重启（前端无需运行，见下）。写入显卡模式前机器为 **混合输出**（`11→0`），写入 `1` 后重启成为 **独显直连**（`11→1`），点击「混合输出」后重启恢复 **混合输出**（`11→0`）；对应社区实测项目也确认 `0x0B00` 为 `0=混合、1=独显直连`（Redmi Helper、GamingBoxLite）。最终机器已恢复到最初状态：混合输出 + 极速，交流电接通。
 HyperFluent 0.6.3 中自带的旧 `XiaomiModes` 仍把 `TM2101` 当作电脑管家机型，会同时显示一张「性能档位 · 不可用」卡片，并在每次硬件刷新时阻塞约 8 秒。0.4.0 起插件对旧宿主做 A7R 兼容清理（见下节）；上游仓库对 `XiaomiModes` 的型号排除修复和回归测试仍是正式修复（独立补丁见 `contrib/upstream-xiaomi-modes-guard.patch`），重新构建/更新 HyperFluent 后无需依赖清理。
 
 ## 显卡切换确认（0.3.0–0.5.0）
@@ -70,7 +70,7 @@ HyperFluent 的 `IHardwarePlugin` 没有确认接口。0.3.0 在写入前弹出*
 
 - `GamingBoxGraphics.SetAsync` 先读回当前模式、做完 NVIDIA 健康检查（目标为独显直连时），再调用 `GamingBoxConfirmation.ConfirmGraphicModeAsync(current, target)`；**确认发生在任何写帧之前**。
 - 插件优先使用运行中的宿主自己的确认入口：从已加载程序集定位 `HyperFluent.Desktop.App`，通过 `Application.Current` 和 `App.window` 取得当前 `MainWindow`，找到它的私有 `Confirm(string title, object text, string action, XamlRoot owner)`，再通过窗口的 `DispatcherQueue.TryEnqueue` 在 UI 线程调用。`Confirm` 内部创建 `ContentDialog`，继承 `Root.RequestedTheme`、`Root.XamlRoot`，默认按钮为关闭按钮。因此标题字体、深色卡片、按钮形状与「重置快捷键」「卸载确认」等 HyperFluent 对话框一致。已用反射核对本机 0.6.3 的方法签名。
-- 对话框标题为「切换显卡模式」，主按钮「继续并重启」，关闭按钮「取消」，默认按钮与默认焦点都是「取消」。正文为：即将切换到「目标」并立即重启电脑、当前/目标模式、固件/EC 触发重启和未保存内容丢失的提示。
+- 对话框标题为「切换显卡模式」，主按钮「继续并重启」，关闭按钮「取消」，默认按钮与默认焦点都是「取消」。正文为：即将切换到「目标」并立即重启电脑、当前/目标模式、切换后电脑会立即重启和未保存内容丢失的提示。
 - 只有主按钮返回 `ContentDialogResult.Primary` 才继续写入。点「取消」/关闭、Esc、对话框异常关闭或任何非肯定结果都会取消：`SetAsync` 直接返回，不调用 `RequestGraphicModeAsync`，因此不写 EC、不触发重启。`SetAsync` 在 `Task.Run` 线程中执行，确认通过 UI DispatcherQueue 调度，不会阻塞 WinUI 线程。
 - 取消后的提示（0.5.0）：HyperFluent 的通用 `Apply` 在 `SetAsync` 返回后仍调用 `LoadHardware(plugin, value)`，并因为当前值不等于请求值显示「未切换到所选值，请检查供电和厂商服务。」，这对主动取消具有误导性。插件在取消后约 350ms 通过宿主的 `Show(string, InfoBarSeverity)` 信息栏接口显示「已取消切换，显卡模式仍为『混合输出』。」，并在约 950ms 再次检查；若仍是上述失败警告则覆盖为信息提示。这样既不修改主程序，也不把取消误报成故障。截图见下方 `cancelled.png`。
 - 若宿主入口不可用（例如脚本不在 HyperFluent 窗口中运行、未来版本改变私有方法签名），则回退到原生 `MessageBoxW`：`MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2`，默认「否」，正文额外说明「是」继续/「否」取消。仅 `IDYES` 继续；弹框失败也按取消处理。该回退不用于正常 HyperFluent 界面。
@@ -143,6 +143,29 @@ HyperFluent 的 `IHardwarePlugin` 没有确认接口。0.3.0 在写入前弹出*
 - 新增 3 项管道测试：超时后读取重连、性能 SET 超时重试、显卡 SET 超时不重试；GamingBox 测试共 24 项。
 
 本次修复后仍需在**下一次完整 Windows 重启**后确认首次打开页面不再报错；Host 服务重启/连接失效路径由新的管道测试和后续实机操作覆盖。
+
+## 0.6.0：去掉前端依赖（2026-12-23）
+
+**修正此前判断**：之前看到前端运行时 SET 后 `winlogon.exe` 重启，误以为 Host 的 SET 可以直接触发重启。实测把依赖拆开：
+
+| 场景 | 操作 | 结果 |
+| --- | --- | --- |
+| 前端运行 | `Launcher.exe /AutoRun` → GET 显卡=0 → SET 1 | 约 8.5 秒后 `winlogon.exe` 重启（1074，`0x500ff`），重启后独显直连 |
+| 前端未运行 | GET 显卡=0 → SET 1 | 10 秒超时；15 秒后 GET 仍为 0；之后约 25 秒内没有重启 |
+| 前端未运行 | 上述 SET 1 超时后，用 `shutdown.exe` **手动**重启 | 重启后 **独显直连**（Intel UHD 消失）→ SET 已经写入下次启动的 MUX 标志 |
+| 前端未运行 | SET 0 → 等待 8 秒 → `shutdown.exe /r /t 1` | 重启后 **混合输出**（Intel UHD 回来）；1074 为 `shutdown.exe` |
+| 前端未运行 | 0.6.0 插件界面：混合输出 → 独显直连 → 确认 | 写入后 10 秒超时；插件触发 `shutdown.exe`；1074 于 21:44:21 记录 `shutdown.exe`，注释 `HyperFluent: switch graphics mode`；21:44:57 启动后为独显直连，进程仅有 `GamingBoxHost.exe`，没有 `GamingBox.exe`/`Launcher.exe` |
+
+结论：**Host 的 `0x11` SET 会写入 MUX 标志；没有前端时它不返回应答，也不触发重启。前端只是原来的重启触发器。** 因此完全不需要启动前端，插件在写入后自行请求 Windows 重启即可。
+
+0.6.0 实现：
+
+- 移除按需启动前端的方案（0.5.2 的中间尝试未发布）；不修改 GamingBox 的启动项，保持前端自启动禁用。
+- `GamingBoxGraphics.SetAsync`：用户确认后只发送一次显卡 SET；收到成功应答或写后 `TimeoutException` 都进入重启流程；其他错误（连接、校验、数据错误）不请求重启。
+- `GamingBoxReboot.RequestAndWaitAsync`：以当前用户调用 `%SystemRoot%\System32\shutdown.exe /r /t 1 /c "HyperFluent: switch graphics mode"`（无需管理员）；接受退出码 0/1115/1190；`SetAsync` 在重启前保持忙碌，90 秒未重启才报错。取消、同模式、NVIDIA 健康检查失败、发送前失败都不触发重启。
+- Provider 改为「写入后重启」；确认框文字改为「切换后电脑会立即重启，未保存的内容可能丢失。」
+- 测试：新增「确认→写入→请求重启，取消/快速失败不重启」「显卡 SET 超时仍请求重启」；移除前端启动测试，共 **26 项**（SDK 10.0.103 全部通过）。
+- 实机：0.6.0 在 HyperFluent 0.6.4 上从混合输出切到独显直连，前端全程未运行；当前为独显直连 + 极速。
 
 ## 寄存器/工具链旁证
 

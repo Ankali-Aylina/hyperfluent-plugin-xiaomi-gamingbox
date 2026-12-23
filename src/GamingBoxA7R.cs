@@ -88,4 +88,5 @@ internal static class GamingBoxA7R
             return null;
         }
     }
+
 }

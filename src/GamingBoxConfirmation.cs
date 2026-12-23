@@ -37,7 +37,7 @@ internal static class GamingBoxConfirmation
         return
             $"即将切换到「{GraphicLabel(target)}」，并立即重启电脑。\n\n" +
             $"当前模式：{GraphicLabel(current)}\n目标模式：{GraphicLabel(target)}\n\n" +
-            "此操作由显卡固件/EC 触发重启，未保存的内容可能丢失。";
+            "切换后电脑会立即重启，未保存的内容可能丢失。";
     }
 
     /// <summary>MessageBox fallback has generic Yes/No buttons, so spell them out.</summary>

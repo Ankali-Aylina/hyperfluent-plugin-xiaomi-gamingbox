@@ -3,30 +3,35 @@ using HyperFluent.Hardware;
 namespace HyperFluent.XiaomiGamingBox;
 
 /// <summary>
-/// A7SR MUX output mode. Writing 0/1 through GamingBoxHost makes the EC start
-/// a reboot immediately via winlogon; there is no "pending" state to expose.
+/// A7SR MUX output mode. GamingBoxHost writes the next-boot MUX flag; the
+/// plugin then asks Windows to restart because the host's SET path does not
+/// initiate a reboot without the original frontend.
 /// </summary>
 public sealed class GamingBoxGraphics : IHardwarePlugin
 {
     private readonly IGamingBoxBackend backend;
     private readonly Func<bool> isMatch;
     private readonly Func<int, int, Task<bool>> confirm;
+    private readonly Func<Task> reboot;
 
-    public GamingBoxGraphics() : this(GamingBoxHostClient.Shared, GamingBoxA7R.IsMatch, GamingBoxConfirmation.ConfirmGraphicModeAsync)
+    public GamingBoxGraphics() : this(
+        GamingBoxHostClient.Shared, GamingBoxA7R.IsMatch, GamingBoxConfirmation.ConfirmGraphicModeAsync,
+        () => GamingBoxReboot.RequestAndWaitAsync())
     {
         GamingBoxLegacyHostFix.Schedule();
         GamingBoxHostClient.ScheduleWarmup();
     }
 
-    internal GamingBoxGraphics(IGamingBoxBackend backend, Func<bool> isMatch, Func<int, int, Task<bool>> confirm)
+    internal GamingBoxGraphics(IGamingBoxBackend backend, Func<bool> isMatch, Func<int, int, Task<bool>> confirm, Func<Task> reboot)
     {
         this.backend = backend;
         this.isMatch = isMatch;
         this.confirm = confirm;
+        this.reboot = reboot;
     }
 
     public string Name => "显卡模式（切换即重启）";
-    public string Provider => $"REDMI G（A7R）· 小米游戏盒子 {GamingBoxA7R.SupportedBundleVersion} · 写入后由固件重启";
+    public string Provider => $"REDMI G（A7R）· 小米游戏盒子 {GamingBoxA7R.SupportedBundleVersion} · 写入后重启";
 
     public Task<HardwareState?> ReadAsync() => Task.Run<HardwareState?>(async () =>
     {
@@ -60,10 +65,23 @@ public sealed class GamingBoxGraphics : IHardwarePlugin
             return;
         }
 
-        // The host/EC initiates the reboot itself. Do not request or perform
-        // a second reboot here, and do not retry a write if the connection
-        // closes while the machine is shutting down.
-        await backend.RequestGraphicModeAsync(value, CancellationToken.None);
+        // GamingBoxHost writes the next-boot MUX flag. Without the original
+        // frontend it intentionally never replies before the reboot, so a
+        // timeout after a completed write is the normal path; the write was
+        // already delivered. Do not retry it. Other failures (connection/
+        // validation) surface normally and never request a reboot.
+        try
+        {
+            await backend.RequestGraphicModeAsync(value, CancellationToken.None);
+        }
+        catch (TimeoutException)
+        {
+            // The SET was sent and GamingBoxHost is applying it; continue.
+        }
+
+        // No GamingBox.exe frontend is needed. Ask Windows to reboot, then
+        // stay busy until the process is terminated by the shutdown.
+        await reboot();
     });
 
     internal static HardwareState BuildState(int current)
