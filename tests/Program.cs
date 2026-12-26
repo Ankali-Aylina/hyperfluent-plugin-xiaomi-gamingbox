@@ -80,7 +80,7 @@ internal static class Program
             Equal(0, GamingBoxProtocol.NormalizePerformanceMode(3), "raw three is fast readback");
             Equal(1, GamingBoxProtocol.NormalizePerformanceMode(1), "balanced");
             Equal(2, GamingBoxProtocol.NormalizePerformanceMode(2), "quiet");
-            foreach (int raw in new[] { 4, 5, -1, 99 })
+            foreach (int raw in new[] { 4, 5, 9, 10, -1, 99 })
             {
                 Exception error = CaptureSync(() => GamingBoxProtocol.NormalizePerformanceMode(raw));
                 Require(error is InvalidDataException, $"raw {raw} should be rejected");
@@ -88,12 +88,25 @@ internal static class Program
             Equal("极速", GamingBoxProtocol.PerformanceLabel(0), "fast label");
             Equal("均衡", GamingBoxProtocol.PerformanceLabel(1), "balanced label");
             Equal("静谧", GamingBoxProtocol.PerformanceLabel(2), "quiet label");
+            Require(GamingBoxProtocol.TryNormalizePerformanceMode(3, out int normalizedFast) && normalizedFast == 0, "TryNormalize maps fast readback");
+            foreach ((int raw, string label) in new[]
+            {
+                (9, "自动（外部设置）"), (10, "节能（外部设置）"), (4, "全速（外部设置）"), (7, "外部模式 7")
+            })
+            {
+                Require(!GamingBoxProtocol.TryNormalizePerformanceMode(raw, out _), $"raw {raw} is an external profile");
+                Equal(label, GamingBoxProtocol.ExternalPerformanceLabel(raw), "external profile label");
+            }
+            Equal("极速", GamingBoxProtocol.PerformanceDisplayLabel(3), "display fast readback");
+            Equal("自动（外部设置）", GamingBoxProtocol.PerformanceDisplayLabel(9), "display external auto");
         });
         Run("performance choices follow AC state", () =>
         {
             RequireChoices(GamingBoxModes.BuildState(0, acOnline: true), 0, [2, 1, 0], ["静谧", "均衡", "极速"]);
             RequireChoices(GamingBoxModes.BuildState(1, acOnline: false), 1, [2, 1], ["静谧", "均衡"]);
             RequireChoices(GamingBoxModes.BuildState(0, acOnline: false), 0, [2, 1, 0], ["静谧", "均衡", "极速（当前，需接电）"]);
+            RequireChoices(GamingBoxModes.BuildStateFromRaw(9, acOnline: true), 9, [2, 1, 0, 9], ["静谧", "均衡", "极速", "自动（外部设置）"]);
+            RequireChoices(GamingBoxModes.BuildStateFromRaw(4, acOnline: false), 4, [2, 1, 4], ["静谧", "均衡", "全速（外部设置）"]);
         });
         await RunAsync("mode plugin reads the actual fast readback and normalizes it", async () =>
         {
@@ -105,12 +118,29 @@ internal static class Program
             var unmatched = new GamingBoxModes(backend, () => true, () => false);
             Require(await unmatched.ReadAsync() == null && backend.PerformanceReads == 1, "unmatched model should not touch the host");
         });
-        await RunAsync("mode plugin rejects an unknown raw mode instead of inventing a default", async () =>
+        await RunAsync("mode plugin shows external MiControl modes and can recover to fast", async () =>
         {
-            var backend = new FakeBackend { PerformanceRaw = 4 };
+            var backend = new FakeBackend { PerformanceRaw = 9 };
             var plugin = new GamingBoxModes(backend, () => true, () => true);
-            Exception error = await Capture(() => plugin.ReadAsync());
-            Require(error is InvalidDataException && error.Message.Contains('4'), "unknown raw mode should fail with its value");
+            HardwareState? state = await plugin.ReadAsync();
+            Require(state != null && state.Current == 9 && state.Label == "自动（外部设置）", "MiControl Auto should be shown instead of failing");
+            Require(state!.Choices.Any(option => option.Value == 0 && option.Label == "极速"), "fast must remain selectable from an external mode");
+            await plugin.SetAsync(9);
+            Require(backend.PerformanceWrites == 0, "the external current option must be a no-op");
+            await plugin.SetAsync(0);
+            Require(backend.PerformanceWrites == 1 && backend.LastPerformanceWrite == 0 && backend.PerformanceRaw == 3, "requesting fast from Auto must write once");
+            state = await plugin.ReadAsync();
+            Require(state != null && state.Current == 0 && state.Label == "极速", "fast must read back normalized");
+
+            foreach (int raw in new[] { 4, 10, 7 })
+            {
+                backend.PerformanceRaw = raw;
+                state = await plugin.ReadAsync();
+                string expected = raw switch { 4 => "全速", 10 => "节能", _ => "外部模式" };
+                Require(state != null && state.Current == raw && state.Label.Contains(expected), $"raw {raw} should remain visible as an external mode");
+            }
+            Exception unknown = await Capture(() => plugin.SetAsync(5));
+            Require(unknown is InvalidOperationException && backend.PerformanceWrites == 1, "an unrecognized external option must not be written");
         });
         await RunAsync("mode plugin gates fast on AC and skips no-op writes", async () =>
         {

@@ -160,12 +160,23 @@ HyperFluent 的 `IHardwarePlugin` 没有确认接口。0.3.0 在写入前弹出*
 
 0.6.0 实现：
 
-- 移除按需启动前端的方案（0.5.2 的中间尝试未发布）；不修改 GamingBox 的启动项，保持前端自启动禁用。
+- 不启动前端，也不修改 GamingBox 的启动项，保持前端自启动禁用。
 - `GamingBoxGraphics.SetAsync`：用户确认后只发送一次显卡 SET；收到成功应答或写后 `TimeoutException` 都进入重启流程；其他错误（连接、校验、数据错误）不请求重启。
 - `GamingBoxReboot.RequestAndWaitAsync`：以当前用户调用 `%SystemRoot%\System32\shutdown.exe /r /t 1 /c "HyperFluent: switch graphics mode"`（无需管理员）；接受退出码 0/1115/1190；`SetAsync` 在重启前保持忙碌，90 秒未重启才报错。取消、同模式、NVIDIA 健康检查失败、发送前失败都不触发重启。
 - Provider 改为「写入后重启」；确认框文字改为「切换后电脑会立即重启，未保存的内容可能丢失。」
 - 测试：新增「确认→写入→请求重启，取消/快速失败不重启」「显卡 SET 超时仍请求重启」；移除前端启动测试，共 **26 项**（SDK 10.0.103 全部通过）。
 - 实机：0.6.0 在 HyperFluent 0.6.4 上从混合输出切到独显直连，前端全程未运行；当前为独显直连 + 极速。
+
+## 0.6.1：MiControl 的 Auto=9 等外部 MIFS 模式（2026-12-26）
+
+用户报告硬件页显示「性能模式 · 不可用」/「GamingBoxHost 返回了未知的性能模式值 9。」，笔记本性能明显受影响；此前使用过 [braces157/MiControl](https://github.com/braces157/MiControl)。
+
+- 现场（2026-12-26 20:08）：原始 `0x0E` GET = **9 (`0x09`)**；显卡 1=独显直连、NVIDIA 健康 0；`GamingBoxHost` 服务 Running/Automatic。MiControl 没有运行进程，也没有找到 MiControl 的计划任务或启动项；`%APPDATA%\MiControl\config.json` 记录 `last_perf_mode=Auto`、`smart_profiles_enabled=true`、`ac_perf_mode=Auto`、`battery_perf_mode=Auto`（最后修改 12-24）。另见其充电上限 80%、亮度 70%、刷新率 119Hz（这些不是性能卡错误的原因）。
+- MiControl `src/protocol.rs` 的 MIFS `0x08` 枚举：**Balance=1、Quiet=2、Turbo=3、FullSpeed=4、Auto=9、Eco=10**；顺序为 Eco→Quiet→Balance→Auto→Turbo→FullSpeed（FullSpeed 需接电）。GamingBox 本机读到的 1/2/3 与它对齐，因此 **9 是 MiControl 写入的 Auto 档，不是损坏或乱码**；GamingBox 自己的 UI 只写 0/1/2，没有 Auto/FullSpeed 选项。
+- 恢复：用 Host 管道 SET 性能 `0`，76ms 返回；随后 GET 原始值 `3` = 极速。安装 0.6.1 后硬件页显示「性能模式 · 极速」；均衡↔极速切换 348/345ms。GPU 仍为独显直连。
+- 0.6.1 改动：新增 `TryNormalizePerformanceMode` / `ExternalPerformanceLabel` / `PerformanceDisplayLabel`；`ReadAsync` 改用 `BuildStateFromRaw`，对 `4/9/10` 显示「全速/自动/节能（外部设置）」，其它未知值显示「外部模式 N」，同时保留「静谧/均衡/极速」选项，不再让整张卡不可用；`SetAsync` 允许从外部档位写回 0/1/2，点击外部当前项是 no-op，其它未知目标仍拒绝；写后读回错误信息使用显示标签。
+- 测试 26 项（更新）：外部标签与选项、未知值仍显示、Auto→极速写回并读回、外部当前项 no-op、未知目标不写入。
+- 若仍使用 MiControl：它的 Smart Profiles 在插电时按 `ac_perf_mode` 写档；当前配置是 Auto。建议关闭 Smart Profiles，或把 AC/Battery 档位改为 Turbo/Quiet，避免再次写入 Auto。
 
 ## 寄存器/工具链旁证
 

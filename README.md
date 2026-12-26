@@ -25,17 +25,18 @@ A7、A7S 及其他 GamingBox 机型的 EC 表未在本机验证，插件明确�
 
 ## 安装
 
-1. 从 [Releases](../../releases/latest) 下载 `XiaomiGamingBox-0.6.0.zip`。
+1. 从 [Releases](../../releases/latest) 下载 `XiaomiGamingBox-0.6.1.zip`。
 2. 在 HyperFluent 主窗口打开「性能与硬件 → 机型插件」，选择「导入插件」并选中该 ZIP。
-3. 重启 HyperFluent。应用会解压到 `%LOCALAPPDATA%\HyperFluent\Plugins\XiaomiGamingBox-0.6.0\`。
+3. 重启 HyperFluent。应用会解压到 `%LOCALAPPDATA%\HyperFluent\Plugins\XiaomiGamingBox-0.6.1\`。
 4. 重新打开「性能与硬件」，应看到「性能模式」和「显卡模式（切换即重启）」两项。
 
-也可以手动把 ZIP 中的文件放到 `%LOCALAPPDATA%\HyperFluent\Plugins\XiaomiGamingBox-0.6.0\`。不要同时保留两份同 `id` 的插件目录：加载器按目录加载，不会按 `id` 去重。卸载时在「机型插件」移除或停用插件，或删除该目录后重启 HyperFluent。
+也可以手动把 ZIP 中的文件放到 `%LOCALAPPDATA%\HyperFluent\Plugins\XiaomiGamingBox-0.6.1\`。不要同时保留两份同 `id` 的插件目录：加载器按目录加载，不会按 `id` 去重。卸载时在「机型插件」移除或停用插件，或删除该目录后重启 HyperFluent。
 
 ## 使用与限制
 
 - 仅匹配 `SystemManufacturer=TIMI`、`SystemProductName=A7R`、`BaseBoardProduct=TM2101`，并要求原版安装版本为 `1.4.1.858`；版本或宿主缺失时报告原因并停止写入。
 - 性能模式对应 A7 命令 `0x0E`：`0=极速`、`1=均衡`、`2=静谧`。极速档在本机 BIOS 上读回为 `3`，插件规范化为同一个选项值 `0`。
+- **外部工具设置的性能档位**：MiControl 通过 MIFS `0x08` 写入的 `Auto=9`、`Eco=10`、`FullSpeed=4` 等档位会被 GamingBox 的 `0x0E` GET 原样读回。0.6.1 起插件把 `9` 显示为「自动（外部设置）」、`10` 为「节能（外部设置）」、`4` 为「全速（外部设置）」，其它未知值显示为「外部模式 N」，不会让性能卡变成「不可用」。这些外部项只显示当前状态（点击不写入），「静谧/均衡/极速」仍可点击并把模式写回 GamingBox 的正常档位。若还在使用 MiControl，建议关闭 Smart Profiles 或把 AC 档位改选 Turbo，避免它再次写入 Auto。
 - 电池供电时不提供从其他档位切入极速；在极速状态下拔电会保留并显示「极速（当前，需接电）」，仍可切回静谧、均衡。不修改 Windows 电源计划或亮度。
 - 显卡模式对应 A7SR 命令 `0x11`：`0=混合输出`、`1=独显直连`。切到独显直连前会先读取 NVIDIA 健康状态；`1`（设备管理器中被禁用）或 `2`（其他错误）时拒绝写入，避免重启后黑屏。
 - **显卡模式写入后需要重启，由插件在确认后请求 Windows 重启，全程不依赖 `GamingBox.exe` 前端。**
@@ -67,7 +68,7 @@ cd hyperfluent-plugin-xiaomi-gamingbox
 .\scripts\build.ps1 -FetchUpstream
 ```
 
-`-FetchUpstream` 会把上游固定到 `upstream-commit.txt` 中的 commit 并放到 `.deps\HyperFluent`，然后运行测试（26 项）、构建插件，并在 `dist\XiaomiGamingBox-0.6.0.zip` 生成与 Release 相同的包。
+`-FetchUpstream` 会把上游固定到 `upstream-commit.txt` 中的 commit 并放到 `.deps\HyperFluent`，然后运行测试（26 项）、构建插件，并在 `dist\XiaomiGamingBox-0.6.1.zip` 生成与 Release 相同的包。
 
 如果本机已有 HyperFluent 源码：
 

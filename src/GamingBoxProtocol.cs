@@ -37,6 +37,13 @@ internal static class GamingBoxProtocol
     internal const int PerformanceBalanced = 1;
     internal const int PerformanceFast = 0;
     internal const int PerformanceFastReadback = 3;
+    // MIFS performance profiles written by MiControl (its MIFS 0x08 enum):
+    // FullSpeed=4, Auto=9, Eco=10. GamingBox's A7 0x0E GET returns the same
+    // firmware value, so these can appear even though GamingBox itself only
+    // offers quiet/balanced/turbo.
+    internal const int PerformanceFullSpeed = 4;
+    internal const int PerformanceAuto = 9;
+    internal const int PerformanceEco = 10;
     internal const int GraphicHybrid = 0;
     internal const int GraphicDiscrete = 1;
 
@@ -168,6 +175,43 @@ internal static class GamingBoxProtocol
         PerformanceQuiet => PerformanceQuiet,
         _ => throw new InvalidDataException($"GamingBoxHost 返回了未知的性能模式值 {raw}。")
     };
+
+    /// <summary>
+    /// Normalizes only the modes GamingBox's own UI can write (quiet, balanced,
+    /// fast). Other MIFS profiles such as MiControl's Auto/Eco/FullSpeed are
+    /// deliberately not normalized: they are shown read-only so the user can
+    /// switch back to a normal GamingBox mode.
+    /// </summary>
+    internal static bool TryNormalizePerformanceMode(int raw, out int mode)
+    {
+        switch (raw)
+        {
+            case PerformanceFast:
+            case PerformanceFastReadback:
+                mode = PerformanceFast;
+                return true;
+            case PerformanceBalanced:
+                mode = PerformanceBalanced;
+                return true;
+            case PerformanceQuiet:
+                mode = PerformanceQuiet;
+                return true;
+            default:
+                mode = raw;
+                return false;
+        }
+    }
+
+    internal static string ExternalPerformanceLabel(int raw) => raw switch
+    {
+        PerformanceAuto => "自动（外部设置）",
+        PerformanceEco => "节能（外部设置）",
+        PerformanceFullSpeed => "全速（外部设置）",
+        _ => $"外部模式 {raw}"
+    };
+
+    internal static string PerformanceDisplayLabel(int raw) =>
+        TryNormalizePerformanceMode(raw, out int mode) ? PerformanceLabel(mode) : ExternalPerformanceLabel(raw);
 
     internal static string PerformanceLabel(int mode) => mode switch
     {
